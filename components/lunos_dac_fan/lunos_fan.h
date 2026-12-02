@@ -2,6 +2,8 @@
 
 #include <vector>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #include "esphome/core/component.h"
 #include "esphome/components/fan/fan.h"
@@ -23,6 +25,21 @@ class LunosDACFan : public fan::Fan, public Component, public i2c::I2CDevice {
   const uint16_t mv_osc[9] = {750, 1250, 1750, 2250, 2750, 3250, 3750, 4250, 4750};
   const uint16_t mv_sum[9] = {750, 6250, 6750, 7250, 7750, 8250, 8750, 9250, 9750};
 
+  // Preset modes moved in ESPHome 2026.11: they are now stored on the Fan entity and only
+  // referenced by FanTraits, so FanTraits::set_supported_preset_modes() no longer exists.
+  // Newer ESPHome: set them on the Fan and wire them into our traits.
+  template<typename T = LunosDACFan>
+  auto setup_presets_(int)
+      -> decltype(std::declval<T &>().set_supported_preset_modes({"Auto", "Manual"}),
+                  std::declval<T &>().wire_preset_modes_(std::declval<fan::FanTraits &>()), void()) {
+    static_cast<T *>(this)->set_supported_preset_modes({"Auto", "Manual"});
+    static_cast<T *>(this)->wire_preset_modes_(static_cast<T *>(this)->traits_);
+  }
+  // Older ESPHome: the preset modes live in the traits.
+  template<typename T = LunosDACFan> void setup_presets_(long) {
+    static_cast<T *>(this)->traits_.set_supported_preset_modes({"Auto", "Manual"});
+  }
+
  public:
   LunosDACFan() : dac_(&Wire, 0x58) {}
 
@@ -41,7 +58,7 @@ class LunosDACFan : public fan::Fan, public Component, public i2c::I2CDevice {
     this->traits_.set_oscillation(true);
     this->traits_.set_speed(true);
     this->traits_.set_supported_speed_count(8);
-    this->traits_.set_supported_preset_modes({"Auto", "Manual"});
+    this->setup_presets_(0);
 
     this->state = true;
     this->speed = this->boot_speed_;
